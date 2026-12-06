@@ -1,0 +1,34 @@
+const API_BASE = ''
+
+async function request(path, options = {}) {
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options,
+  })
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`
+    try {
+      const err = await res.json()
+      detail = err.detail || detail
+    } catch {
+      // ignore json parse error
+    }
+    throw new Error(detail)
+  }
+  return res.json()
+}
+
+export const api = {
+  health: () => request('/api/health'),
+  samples: () => request('/api/samples'),
+  analyze: (payload) =>
+    request('/api/analyze', { method: 'POST', body: JSON.stringify(payload) }),
+  applyMcqs: (payload) =>
+    request('/api/mcq-apply', { method: 'POST', body: JSON.stringify(payload) }),
+  chat: (payload) =>
+    request('/api/chat', { method: 'POST', body: JSON.stringify(payload) }),
+  applySuggestion: (payload) =>
+    request('/api/apply-suggestion', { method: 'POST', body: JSON.stringify(payload) }),
+  rewriteQuestions: (payload) =>
+    request('/api/rewrite-questions', { method: 'POST', body: JSON.stringify(payload) }),
+}

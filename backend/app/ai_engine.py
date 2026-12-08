@@ -5,6 +5,7 @@ import os
 import re
 import time
 import uuid
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
 from google import genai
@@ -66,6 +67,12 @@ def resolve_keys() -> Optional[str]:
     return (os.getenv("GEMINI_API_KEY") or "").strip() or None
 
 
+@lru_cache(maxsize=4)
+def _get_gemini_client(api_key: str):
+    """Reuse the SDK client so warm serverless workers can reuse HTTP connections."""
+    return genai.Client(api_key=api_key)
+
+
 def _strip_json_fences(raw_text: str) -> str:
     text = raw_text.strip()
     if text.startswith("```"):
@@ -80,7 +87,7 @@ def _strip_json_fences(raw_text: str) -> str:
 
 def _analyze_with_gemini(raw_request: str, api_key: str) -> Tuple[LLMAnalysisPayload, int]:
     t0 = time.perf_counter()
-    client = genai.Client(api_key=api_key)
+    client = _get_gemini_client(api_key)
     prompt = (
         "Analyze the following pasted client project request and produce the full "
         "BriefReady Requirement Intelligence JSON.\n\n"
@@ -89,6 +96,11 @@ def _analyze_with_gemini(raw_request: str, api_key: str) -> Tuple[LLMAnalysisPay
     interaction = client.interactions.create(
         model=DEFAULT_GEMINI_MODEL,
         input=prompt,
+        store=False,
+        generation_config={
+            "thinking_level": "minimal",
+            "max_output_tokens": 8192,
+        },
         system_instruction=ANALYSIS_SYSTEM_PROMPT,
         response_format={
             "type": "text",
@@ -235,7 +247,7 @@ def _build_chat_context(analysis: BriefAnalysisResponse) -> str:
 
 def _chat_with_gemini(req: ChatRequest, api_key: str) -> Tuple[Dict[str, Any], int]:
     t0 = time.perf_counter()
-    client = genai.Client(api_key=api_key)
+    client = _get_gemini_client(api_key)
     context_block = _build_chat_context(req.analysis)
     transcript = "\n".join(
         f"{m.role.upper()}: {m.content}" for m in req.messages[-12:]
@@ -245,6 +257,11 @@ def _chat_with_gemini(req: ChatRequest, api_key: str) -> Tuple[Dict[str, Any], i
     interaction = client.interactions.create(
         model=DEFAULT_GEMINI_MODEL,
         input=prompt,
+        store=False,
+        generation_config={
+            "thinking_level": "minimal",
+            "max_output_tokens": 768,
+        },
         system_instruction=CHAT_SYSTEM_PROMPT,
         response_format={
             "type": "text",
@@ -398,8 +415,16 @@ def rewrite_client_questions(req: RewriteQuestionsRequest) -> RewriteQuestionsRe
     )
 
     try:
-        client = genai.Client(api_key=gemini_key)
-        res = client.interactions.create(model=DEFAULT_GEMINI_MODEL, input=prompt)
+        client = _get_gemini_client(gemini_key)
+        res = client.interactions.create(
+            model=DEFAULT_GEMINI_MODEL,
+            input=prompt,
+            store=False,
+            generation_config={
+                "thinking_level": "minimal",
+                "max_output_tokens": 512,
+            },
+        )
         return RewriteQuestionsResponse(
             formatted_message=(res.output_text or "").strip(),
             engine_used=f"Gemini ({DEFAULT_GEMINI_MODEL})",

@@ -271,11 +271,18 @@ export default function App() {
   }
 
   return (
-    <div className="app-shell min-h-screen text-[#eaf7f5]">
+    <div
+      className="app-shell min-h-screen text-[#eaf7f5]"
+      onPointerMove={(event) => {
+        if (event.pointerType === 'touch') return
+        event.currentTarget.style.setProperty('--mouse-x', `${event.clientX}px`)
+        event.currentTarget.style.setProperty('--mouse-y', `${event.clientY}px`)
+      }}
+    >
       <div className="noise" />
       <aside className="sidebar">
         <a className="brand-mark" href="#" aria-label="BriefReady home">
-          <span className="brand-symbol"><Sparkles className="h-5 w-5" /></span>
+          <span className="brand-symbol"><span className="brand-slash">/</span></span>
           <span className="brand-word">BRIEF<span>READY</span></span>
         </a>
 
@@ -346,7 +353,7 @@ export default function App() {
             </div>
             <div className="hero-orbit" aria-hidden="true">
               <div className="orbit orbit-one" /><div className="orbit orbit-two" />
-              <Sparkles className="h-9 w-9" />
+              <span className="hero-slash">/</span>
               <span className="orbit-node n1" /><span className="orbit-node n2" /><span className="orbit-node n3" />
             </div>
           </section>

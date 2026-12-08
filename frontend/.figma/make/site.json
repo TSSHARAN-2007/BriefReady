@@ -1,1 +1,8 @@
-{}
+{
+  "title": "BriefReady — Ideas into clear briefs",
+  "description": "Turn vague project requests into clear, grounded briefs with AI.",
+  "language": "en",
+  "icons": {
+    "icon": "/briefready-slash.svg"
+  }
+}

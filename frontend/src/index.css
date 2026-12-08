@@ -1,15 +1,15 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap');
 @import 'tailwindcss';
 
 @theme {
-  --font-sans: 'DM Sans', sans-serif;
+  --font-sans: 'Manrope', sans-serif;
   --font-mono: 'Space Mono', monospace;
 }
 
 @layer base {
   * { border-color: rgba(255, 255, 255, 0.1); }
   html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased; }
-  body { min-width: 320px; background: #06090d; color: #eaf7f5; font-family: 'DM Sans', sans-serif; }
+  body { min-width: 320px; background: #06090d; color: #eaf7f5; font-family: 'Manrope', sans-serif; }
   button, textarea { outline: none; }
   button { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
@@ -60,6 +60,8 @@
 .brand-symbol { transition: transform .3s cubic-bezier(.2,.8,.2,1), box-shadow .3s ease; }
 .x-mark { display: block; flex: none; object-fit: contain; }
 .brand-symbol .x-mark { width: 30px; height: 30px; }
+.brand-symbol { color: #07100f; background: linear-gradient(145deg, #00e5cc, #9eff00); }
+.brand-slash { display: block; font: 800 25px/.9 'Manrope', sans-serif; transform: skew(-10deg); }
 .brand-word { font-family: 'Space Mono', monospace; font-size: 13px; font-weight: 700; letter-spacing: .09em; }
 .brand-word span { color: #9eff00; }
 .nav-label, .eyebrow { font: 700 9px/1 'Space Mono', monospace; text-transform: uppercase; letter-spacing: .19em; color: #5e7476; }
@@ -111,8 +113,10 @@
 .hero-orbit { position: relative; display: grid; place-items: center; width: 170px; height: 170px; margin-left: auto; color: #00e5cc; }
 .hero-orbit { transition: color .35s ease, filter .35s ease; }
 .hero-orbit:hover { color: #9eff00; filter: drop-shadow(0 0 12px rgba(158,255,0,.25)); }
-.hero-orbit > .x-mark { position: relative; z-index: 2; box-shadow: 0 0 0 1px rgba(158,255,0,.22), 0 0 24px rgba(0,229,204,.16); transition: transform .35s cubic-bezier(.2,.8,.2,1); }
+.hero-orbit > .x-mark, .hero-slash { position: relative; z-index: 2; transition: transform .35s cubic-bezier(.2,.8,.2,1), text-shadow .35s ease; }
+.hero-slash { display: grid; place-items: center; width: 54px; height: 68px; color: currentColor; font: 800 68px/.9 'Manrope', sans-serif; transform: skew(-9deg); text-shadow: 0 0 22px rgba(0,229,204,.35); }
 .hero-orbit:hover > .x-mark { transform: scale(1.12) rotate(-4deg); }
+.hero-orbit:hover > .hero-slash { transform: scale(1.15) skew(-9deg) rotate(8deg); text-shadow: 0 0 34px rgba(158,255,0,.65); }
 .hero-orbit:hover .orbit-one { transform: scale(.88); }
 .hero-orbit:hover .orbit-two { animation-duration: 4s; border-color: rgba(158,255,0,.45); }
 .orbit { position: absolute; border: 1px solid rgba(0,229,204,.2); border-radius: 50%; }
@@ -328,6 +332,7 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 19px; 
 .workflow-item strong { color: #d3e3e0; font-size: 11px; }
 .workflow-item small { color: #657a79; font-size: 10px; line-height: 1.5; }
 .sample-row button:disabled { opacity: .45; cursor: wait; }
+.brand-symbol:hover .brand-slash { transform: skew(-10deg) scale(1.12); }
 
 @media (max-width: 620px) {
   .analysis-workspace { margin-top: 20px; padding: 12px; }

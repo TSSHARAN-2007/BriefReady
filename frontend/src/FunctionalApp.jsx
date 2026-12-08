@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertCircle,
+  ArrowRight,
   FileCheck2,
   HelpCircle,
   LayoutGrid,
@@ -40,12 +41,13 @@ const TABS = [
   { id: 'questions', label: 'Questions', icon: HelpCircle },
 ]
 
-export default function App({ initialRequest = '', onReturn }) {
-  const [rawRequest, setRawRequest] = useState(initialRequest)
+export default function App() {
+  const [rawRequest, setRawRequest] = useState('')
   const [samples, setSamples] = useState([])
   const [envStatus, setEnvStatus] = useState({
     gemini_configured: false,
   })
+  const [backendOnline, setBackendOnline] = useState(false)
   const [authSession, setAuthSession] = useState(() => getStoredSession())
   const [authReady, setAuthReady] = useState(false)
   const [authModalOpen, setAuthModalOpen] = useState(false)
@@ -69,7 +71,7 @@ export default function App({ initialRequest = '', onReturn }) {
   const [appliedSuggestionIds, setAppliedSuggestionIds] = useState(new Set())
 
   useEffect(() => {
-    api.health().then((d) => setEnvStatus(d.env_keys || {})).catch(() => {})
+    api.health().then((d) => { setEnvStatus(d.env_keys || {}); setBackendOnline(d.status === 'ok') }).catch(() => setBackendOnline(false))
     api
       .samples()
       .then((d) => {
@@ -148,10 +150,6 @@ export default function App({ initialRequest = '', onReturn }) {
       setIsAnalyzing(false)
     }
   }
-
-  useEffect(() => {
-    if (initialRequest.trim()) runAnalyze(initialRequest)
-  }, [])
 
   const handleLoadSample = (sample) => {
     setRawRequest(sample.text)
@@ -273,290 +271,184 @@ export default function App({ initialRequest = '', onReturn }) {
   }
 
   return (
-    <div className="min-h-screen gold-grid-bg text-zinc-100">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0b0b0d]/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E0A33A]/40 bg-[#E0A33A]/15 text-[#E0A33A]">
-              <Sparkles className="h-4 w-4" />
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5 text-base font-extrabold tracking-tight">
-                <span className="text-white">Brief</span>
-                <span className="text-[#E0A33A]">Ready</span>
-                <span className="text-xs text-[#E0A33A]">✦</span>
-                <span className="ml-1.5 hidden rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-400 sm:inline">
-                  TEAM LE_HOPE
-                </span>
-              </div>
-              <p className="text-[11px] text-zinc-400">
-                Turning vague ideas into clear, grounded briefs
-              </p>
-            </div>
-          </div>
+    <div className="app-shell min-h-screen text-[#eaf7f5]">
+      <div className="noise" />
+      <aside className="sidebar">
+        <a className="brand-mark" href="#" aria-label="BriefReady home">
+          <span className="brand-symbol"><Sparkles className="h-5 w-5" /></span>
+          <span className="brand-word">BRIEF<span>READY</span></span>
+        </a>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {onReturn && (
-              <button type="button" onClick={onReturn} className="rounded-lg border border-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-300 hover:bg-white/5">
-                Back to overview
+        <nav className="mt-10 space-y-2" aria-label="Workspace navigation">
+          <p className="nav-label">Workspace</p>
+          {TABS.map((tab) => {
+            const Icon = tab.icon
+            return (
+              <button key={tab.id} className={activeTab === tab.id ? 'nav-item active' : 'nav-item'} onClick={() => setActiveTab(tab.id)} disabled={!analysis}>
+                <Icon className="h-4 w-4" /> {tab.label} {activeTab === tab.id && <span className="nav-pip" />}
               </button>
-            )}
+            )
+          })}
+          <button className="nav-item" onClick={() => authSession?.user ? handleOpenMemory() : setAuthModalOpen(true)}>
+            <BookOpen className="h-4 w-4" /> My briefs
+          </button>
+        </nav>
+
+        <div className="system-card">
+          <div className="flex items-center justify-between">
+            <span className="eyebrow">System</span>
+            <span className="live-dot">{envStatus.gemini_configured ? 'AI ready' : 'Demo mode'}</span>
+          </div>
+          <div className="mt-4 space-y-3">
+            <div className="meter-label"><span>Backend connection</span><span>{backendOnline ? 'Online' : 'Checking'}</span></div>
+            <div className="meter"><span style={{ width: backendOnline ? '100%' : '35%' }} /></div>
+            <div className="meter-label"><span>Saved workspace</span><span>{authSession?.user ? 'On' : 'Guest'}</span></div>
+            <div className="meter purple"><span style={{ width: authSession?.user ? '100%' : '28%' }} /></div>
+          </div>
+        </div>
+
+        <div className="profile-row">
+          <span className="avatar">{authSession?.user?.email?.slice(0, 2).toUpperCase() || 'BR'}</span>
+          <span><strong>{authSession?.user?.email || 'Guest workspace'}</strong><small>{authSession?.user ? 'Private memory on' : 'Sign in to save briefs'}</small></span>
+          <button type="button" aria-label={authSession?.user ? 'Log out' : 'Sign in'} onClick={authSession?.user ? handleSignOut : () => setAuthModalOpen(true)}>{authSession?.user ? '↗' : '•••'}</button>
+        </div>
+      </aside>
+
+      <main className="main-panel">
+        <header className="topbar">
+          <div className="status-strip"><span className="pulse" /> {envStatus.gemini_configured ? 'AI analyst active' : 'Demo analysis available'} <span className="slash">/</span> {authSession?.user ? 'private workspace' : 'guest session'}</div>
+          <div className="top-actions">
             {authSession?.user ? (
               <>
-                <span className="hidden max-w-[190px] truncate text-[10px] text-zinc-400 sm:inline">{authSession.user.email}</span>
-                <button type="button" onClick={handleOpenMemory} className="flex items-center gap-1.5 rounded-lg border border-[#E0A33A]/35 bg-[#E0A33A]/10 px-2.5 py-1.5 text-[11px] font-bold text-[#F5C56B] hover:bg-[#E0A33A]/20">
-                  <BookOpen className="h-3.5 w-3.5" /> Saved memory
-                </button>
-                <button type="button" onClick={handleSignOut} className="flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-300 hover:bg-white/5">
-                  <LogOut className="h-3.5 w-3.5" /> Log out
-                </button>
+                <button className="ghost-button" onClick={handleOpenMemory}><BookOpen className="h-4 w-4" /> Saved briefs</button>
+                <button className="upgrade-button" onClick={handleSignOut}><LogOut className="h-4 w-4" /> Sign out</button>
               </>
             ) : (
               <>
-                <span className="text-[10px] text-zinc-500">Guest mode · not saved</span>
-                <button type="button" disabled={!authReady} onClick={() => setAuthModalOpen(true)} className="flex items-center gap-1.5 rounded-lg border border-[#E0A33A]/40 bg-[#E0A33A] px-3 py-1.5 text-[11px] font-bold text-[#0b0b0d] hover:bg-[#F2BD5C] disabled:opacity-60">
-                  <LogIn className="h-3.5 w-3.5" /> Log in / Create account
-                </button>
+                <span className="guest-label">Guest work is temporary</span>
+                <button className="upgrade-button" onClick={() => setAuthModalOpen(true)} disabled={!authReady}><LogIn className="h-4 w-4" /> Sign in / Create account</button>
               </>
             )}
           </div>
-        </div>
-      </header>
+        </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-6">
-        {authSession?.user && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3.5 py-2 text-[11px] text-emerald-200">
-            <span>{memorySaveState === 'saving' ? 'Saving this brief and chat to your account…' : memorySaveState === 'saved' ? 'This brief and chat are saved to your account.' : memorySaveState === 'error' ? `Could not save this brief: ${memoryError}` : 'Signed-in memory is on. New briefs and chats are saved to your account.'}</span>
-          </div>
-        )}
-        {!authSession?.user && (
-          <div className="rounded-xl border border-white/10 bg-[#141418]/80 px-3.5 py-2 text-[11px] text-zinc-400">
-            Guest mode includes all analysis tools. Briefs and chats stay temporary; log in to keep a private history.
-          </div>
-        )}
-        {/* Raw Request Input Card */}
-        <motion.section
-          layout
-          className="rounded-2xl border border-[#E0A33A]/25 bg-[#141418]/95 p-5 shadow-2xl shadow-black/50"
-        >
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="content-wrap">
+          {authSession?.user && (
+            <div className="session-banner" role="status">
+              {memorySaveState === 'saving' ? 'Saving this brief and conversation…' : memorySaveState === 'saved' ? 'This brief and conversation are saved to your account.' : memorySaveState === 'error' ? `Save failed: ${memoryError}` : 'Signed in: new briefs and conversations are saved privately.'}
+            </div>
+          )}
+          <section className="hero">
             <div>
-              <h1 className="text-base font-extrabold text-white sm:text-lg">
-                Paste Client Project Request
-              </h1>
-              <p className="text-xs text-zinc-400">
-                Drop any raw email, WhatsApp message, or chat brief. BriefReady separates{' '}
-                <span className="text-emerald-400 font-semibold">Confirmed</span> facts from{' '}
-                <span className="text-amber-400 font-semibold">Unclear</span> wording and{' '}
-                <span className="text-rose-400 font-semibold">Missing</span> decisions.
-              </p>
+              <div className="section-code">01 / INPUT PROTOCOL</div>
+              <h1>Turn vague ideas into<br /><em>execution-ready</em> briefs.</h1>
+              <p>Paste a client request. BriefReady finds confirmed details, gaps, and decisions, then helps you resolve them.</p>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-zinc-500 mr-1">Try sample:</span>
-              {samples.map((s) => (
-                <button
-                  key={s.id}
-                  onClick={() => handleLoadSample(s)}
-                  className="rounded-lg border border-white/10 bg-[#0d0d10] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-[#E0A33A]/50 hover:text-[#F6C873]"
-                >
-                  {s.label}
-                </button>
-              ))}
+            <div className="hero-orbit" aria-hidden="true">
+              <div className="orbit orbit-one" /><div className="orbit orbit-two" />
+              <Sparkles className="h-9 w-9" />
+              <span className="orbit-node n1" /><span className="orbit-node n2" /><span className="orbit-node n3" />
             </div>
+          </section>
+
+          <section className="input-module">
+            <div className="module-corners" />
+            <div className="module-header">
+              <span><span className="terminal-caret">&gt;</span> REQUEST_INPUT</span>
+              <span className="mono-muted">{rawRequest.trim().split(/\s+/).filter(Boolean).length} WORDS</span>
+            </div>
+            <textarea
+              value={rawRequest}
+              onChange={(event) => setRawRequest(event.target.value)}
+              onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') runAnalyze() }}
+              placeholder="Paste a project request, client email, message, or early idea..."
+              aria-label="Project request"
+            />
+            <div className="module-footer">
+              <span className="hint"><kbd>⌘</kbd><kbd>↵</kbd> to run analysis</span>
+              <button className="analyze-button" disabled={isAnalyzing || rawRequest.trim().length < 10} onClick={() => runAnalyze()}>
+                {isAnalyzing ? <><span className="spinner" /> Analyzing request</> : <>Analyze request <Wand2 className="h-4 w-4" /> </>}
+              </button>
+            </div>
+            {isAnalyzing && <div className="analysis-wait" role="status"><span className="spinner" /> BriefReady is analyzing the request and mapping its open decisions…</div>}
+            {errorMsg && <div className="error-banner" role="alert"><AlertCircle className="h-4 w-4" />{errorMsg}</div>}
+          </section>
+
+          <div className="sample-row">
+            <span className="eyebrow">Try an example</span>
+            {samples.map((sample, index) => (
+              <button key={sample.id || sample.label} onClick={() => handleLoadSample(sample)} disabled={isAnalyzing}>
+                <span>0{index + 1}</span>{sample.label}
+              </button>
+            ))}
+            {samples.length === 0 && <span className="sample-empty">Example prompts load when the backend is available.</span>}
           </div>
 
-          <textarea
-            rows={4}
-            value={rawRequest}
-            onChange={(e) => setRawRequest(e.target.value)}
-            placeholder="Describe the app, website, or project you want to plan..."
-            className="w-full rounded-xl border border-white/10 bg-[#0b0b0d] p-4 text-sm leading-relaxed text-white placeholder-zinc-500 transition focus:border-[#E0A33A] focus:outline-none"
-          />
-
-          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-400">
-              <span className="flex items-center gap-1">
-                <Sparkles className="h-3.5 w-3.5 text-[#E0A33A]" />
-                Gemini 3.5 Flash-Lite: Fast AI analysis
-              </span>
-            </div>
-
-            <button
-              onClick={() => runAnalyze()}
-              disabled={isAnalyzing}
-              className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#D4932A] to-[#F0B949] px-5 py-2.5 text-xs font-extrabold text-[#0b0b0d] shadow-lg shadow-[#E0A33A]/20 transition hover:brightness-110 active:scale-[0.98] disabled:opacity-60"
-            >
-              {isAnalyzing ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Wand2 className="h-4 w-4" />
-              )}
-              {isAnalyzing ? 'Running AI Pipeline...' : 'Analyze Request ✦'}
-            </button>
-          </div>
-
-          {/* Clear wait state while the selected AI engine responds */}
-          <AnimatePresence>
-            {isAnalyzing && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="mt-4 flex items-center gap-2 border-t border-white/10 pt-4 text-xs text-zinc-300"
-              >
-                <Loader2 className="h-4 w-4 animate-spin text-[#E0A33A]" />
-                <span>Waiting for Gemini 3.5 Flash-Lite to analyze the request…</span>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {errorMsg && (
-            <div className="mt-3 flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
-              <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
-        </motion.section>
-
-        {/* Demo Mode Notice */}
-        <AnimatePresence>
           {analysis?.is_demo_mode && !hasConfiguredApiKey && (
-            <motion.div
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E0A33A]/40 bg-[#E0A33A]/10 px-4 py-3 text-xs"
-            >
-              <div className="flex items-center gap-2 text-[#FFE1A3]">
-                <Sparkles className="h-4 w-4 text-[#E0A33A]" />
-                <span>
-                  This is a <strong>Demo Preview</strong>. Add your keys to <code>backend/.env</code> and restart the server to enable live AI.
-                </span>
-              </div>
-            </motion.div>
+            <div className="demo-banner" role="status"><Sparkles className="h-4 w-4" /> Demo preview: add a Gemini API key to the backend environment to enable live AI analysis.</div>
           )}
-        </AnimatePresence>
 
-        {/* Results Intelligence Workspace */}
-        <AnimatePresence mode="wait">
-          {analysis && (
-            <motion.section
-              key={analysis.analysis_id}
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.35 }}
-              className="grid grid-cols-1 gap-6 lg:grid-cols-12"
-            >
-              {/* Sticky Left Column: Original Wording + Readiness Intelligence */}
-              <div className="lg:col-span-4 space-y-4 lg:sticky lg:top-20 lg:self-start">
-                <OriginalRequestPanel
-                  rawRequest={analysis.raw_request}
-                  activeQuote={hoveredQuote}
-                  vagueTerms={analysis.vague_terms}
-                />
-                <ReadinessGauge analysis={analysis} />
-              </div>
+          {analysis ? (
+            <>
+              <section className="dashboard-grid analysis-summary">
+                <article className="score-card">
+                  <div className="section-code">READINESS INDEX</div>
+                  <div className="score-ring"><strong>{analysis.readiness_score}</strong><span>/100</span></div>
+                  <h2>{analysis.readiness_label}</h2>
+                  <p>{analysis.requirements.filter((item) => item.status !== 'confirmed').length} open decisions across {analysis.requirements.length} identified requirements.</p>
+                </article>
+                <article className="signals-card">
+                  <div className="card-topline"><div><span className="section-code">ANALYSIS SIGNALS</span><h2>What needs attention</h2></div><span className="data-tag">{analysis.engine_used || 'BRIEFREADY'}</span></div>
+                  <div className="activity-list">
+                    {analysis.requirements.slice(0, 4).map((item, index) => (
+                      <button className="activity-item signal-row" key={item.id} onClick={() => setActiveTab('board')}>
+                        <span className={`signal-icon ${item.status === 'confirmed' ? 'cyan' : item.status === 'unclear' ? 'violet' : 'lime'}`}>0{index + 1}</span>
+                        <span><strong>{item.title}</strong><small>{item.status.toUpperCase()} · {item.category}</small></span>
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    ))}
+                    {analysis.requirements.length === 0 && <p className="sample-empty">Analysis completed. Open the requirements board for the full result.</p>}
+                  </div>
+                </article>
+              </section>
 
-              {/* Right Column: Interactive Tabbed Studio */}
-              <div className="lg:col-span-8 space-y-4">
-                <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/10 bg-[#141418] p-1.5">
+              <section className="analysis-workspace">
+                <div className="workspace-heading"><div><div className="section-code">02 / BRIEF WORKSPACE</div><h2>{TABS.find((tab) => tab.id === activeTab)?.label || 'Requirements'}</h2></div><span className="data-tag">{analysis.project_type || 'PROJECT'}</span></div>
+                <div className="workspace-tabs" role="tablist" aria-label="Brief workspace">
                   {TABS.map((tab) => {
                     const Icon = tab.icon
-                    const isActive = activeTab === tab.id
-                    return (
-                      <button
-                        key={tab.id}
-                        onClick={() => setActiveTab(tab.id)}
-                        className={`relative flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                          isActive
-                            ? 'text-[#0b0b0d]'
-                            : 'text-zinc-400 hover:text-white'
-                        }`}
-                      >
-                        {isActive && (
-                          <motion.span
-                            layoutId="active-workspace-tab"
-                            transition={{
-                              type: 'spring',
-                              stiffness: 380,
-                              damping: 30,
-                            }}
-                            className="absolute inset-0 rounded-xl bg-[#E0A33A]"
-                          />
-                        )}
-                        <Icon className="relative z-10 h-3.5 w-3.5" />
-                        <span className="relative z-10">{tab.label}</span>
-                      </button>
-                    )
+                    return <button key={tab.id} role="tab" aria-selected={activeTab === tab.id} className={activeTab === tab.id ? 'workspace-tab active' : 'workspace-tab'} onClick={() => setActiveTab(tab.id)}><Icon className="h-4 w-4" />{tab.label}</button>
                   })}
                 </div>
-
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={activeTab}
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.2 }}
-                  >
-                    {activeTab === 'board' && (
-                      <RequirementBoard
-                        analysis={analysis}
-                        onHoverQuote={setHoveredQuote}
-                        onJumpToQA={() => setActiveTab('qa')}
-                      />
-                    )}
-                    {activeTab === 'qa' && (
-                      <AdaptiveQAPanel
-                        analysis={analysis}
-                        onApplyMcqs={handleApplyMcqs}
-                        isApplyingMcq={isApplyingMcq}
-                        chatMessages={chatMessages}
-                        onSendChat={handleSendChat}
-                        isChatting={isChatting}
-                        onApplySuggestion={handleApplySuggestion}
-                        appliedSuggestionIds={appliedSuggestionIds}
-                      />
-                    )}
-                    {activeTab === 'brief' && (
-                      <EditableBriefPanel
-                        analysis={analysis}
-                        onUpdateAnalysis={setAnalysis}
-                      />
-                    )}
-                    {activeTab === 'questions' && (
-                      <ClientQuestionsPanel
-                        analysis={analysis}
-                        onRewriteQuestions={handleRewriteQuestions}
-                      />
-                    )}
-                  </motion.div>
-                </AnimatePresence>
-              </div>
-            </motion.section>
+                <div className="workspace-content">
+                  {activeTab === 'board' && <><OriginalRequestPanel rawRequest={analysis.raw_request} activeQuote={hoveredQuote} vagueTerms={analysis.vague_terms} /><ReadinessGauge analysis={analysis} /><RequirementBoard analysis={analysis} onHoverQuote={setHoveredQuote} onJumpToQA={() => setActiveTab('qa')} /></>}
+                  {activeTab === 'qa' && <AdaptiveQAPanel analysis={analysis} onApplyMcqs={handleApplyMcqs} isApplyingMcq={isApplyingMcq} chatMessages={chatMessages} onSendChat={handleSendChat} isChatting={isChatting} onApplySuggestion={handleApplySuggestion} appliedSuggestionIds={appliedSuggestionIds} />}
+                  {activeTab === 'brief' && <EditableBriefPanel analysis={analysis} onUpdateAnalysis={setAnalysis} />}
+                  {activeTab === 'questions' && <ClientQuestionsPanel analysis={analysis} onRewriteQuestions={handleRewriteQuestions} />}
+                </div>
+              </section>
+            </>
+          ) : (
+            <section className="dashboard-grid">
+              <article className="readiness-card">
+                <div className="card-topline"><div><span className="section-code">READINESS INDEX</span><h2>Your brief signal</h2></div><span className="data-tag">READY</span></div>
+                <div className="empty-scan"><div className="scan-visual"><span className="scan-line" /><Sparkles className="h-7 w-7" /></div><div><strong>Waiting for your request</strong><p>Your real analysis will show here: readiness, confirmed details, unclear items, and missing decisions.</p></div></div>
+                <div className="metric-row">{['Clarity', 'Scope', 'Constraints', 'Outcome'].map((metric) => <span key={metric}><i />{metric}<b>--</b></span>)}</div>
+              </article>
+              <article className="activity-card">
+                <div className="card-topline"><div><span className="section-code">WORKFLOW</span><h2>Everything in one brief</h2></div><span className="data-tag">4 TOOLS</span></div>
+                <div className="workflow-list">
+                  {TABS.map((tab) => { const Icon = tab.icon; return <div className="workflow-item" key={tab.id}><Icon className="h-4 w-4" /><span><strong>{tab.label}</strong><small>{tab.id === 'board' ? 'Review confirmed, unclear, and missing requirements' : tab.id === 'qa' ? 'Answer adaptive questions and chat with the analyst' : tab.id === 'brief' ? 'Edit the brief and update its checklist' : 'Prepare prioritized client questions'}</small></span></div> })}
+                </div>
+              </article>
+            </section>
           )}
-        </AnimatePresence>
+        </div>
       </main>
 
-      {authModalOpen && (
-        <AuthModal
-          onClose={() => setAuthModalOpen(false)}
-          onAuthenticated={handleAuthenticated}
-        />
-      )}
-      {memoryOpen && (
-        <SavedMemoryPanel
-          items={savedAnalyses}
-          loading={memoryLoading}
-          error={memoryError}
-          onClose={() => setMemoryOpen(false)}
-          onLoad={handleLoadMemory}
-          onDelete={handleDeleteMemory}
-        />
-      )}
-
+      {authModalOpen && <AuthModal onClose={() => setAuthModalOpen(false)} onAuthenticated={handleAuthenticated} />}
+      {memoryOpen && <SavedMemoryPanel items={savedAnalyses} loading={memoryLoading} error={memoryError} onClose={() => setMemoryOpen(false)} onLoad={handleLoadMemory} onDelete={handleDeleteMemory} />}
     </div>
   )
 }
+

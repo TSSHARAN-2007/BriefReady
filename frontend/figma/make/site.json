@@ -1,0 +1,10 @@
+{
+  "description": "Delivers cybersecurity briefing analysis with a modern, sleek interface. Provides rapid threat intelligence and security insights in a visually sophisticated cyber-themed environment.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

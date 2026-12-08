@@ -1,5 +1,10 @@
 import { useMemo, useState } from 'react'
 
+type AppVisualProps = {
+  onAnalyze: (request: string) => void
+  onOpenWorkspace: () => void
+}
+
 type IconProps = { className?: string }
 
 const XMark = ({ className = 'h-5 w-5' }: IconProps) => (
@@ -47,7 +52,7 @@ const activity = [
   { name: 'Mobile checkout flow', score: 64, time: '2 days ago' },
 ]
 
-export default function App() {
+export default function AppVisual({ onAnalyze, onOpenWorkspace }: AppVisualProps) {
   const [request, setRequest] = useState('')
   const [isScanning, setIsScanning] = useState(false)
   const [hasResult, setHasResult] = useState(false)
@@ -58,10 +63,7 @@ export default function App() {
   const runAnalysis = () => {
     if (request.trim().length < 10 || isScanning) return
     setIsScanning(true)
-    window.setTimeout(() => {
-      setIsScanning(false)
-      setHasResult(true)
-    }, 900)
+    window.setTimeout(() => onAnalyze(request.trim()), 250)
   }
 
   const chooseExample = (example: string) => {
@@ -89,7 +91,7 @@ export default function App() {
           <button className={activeTab === 'overview' ? 'nav-item active' : 'nav-item'} onClick={() => setActiveTab('overview')}>
             <GridIcon /> Overview <span className="nav-pip" />
           </button>
-          <button className={activeTab === 'briefs' ? 'nav-item active' : 'nav-item'} onClick={() => setActiveTab('briefs')}>
+          <button className={activeTab === 'briefs' ? 'nav-item active' : 'nav-item'} onClick={() => { setActiveTab('briefs'); onOpenWorkspace() }}>
             <FileIcon /> My briefs <span className="count">03</span>
           </button>
         </nav>

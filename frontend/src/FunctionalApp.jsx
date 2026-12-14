@@ -175,8 +175,8 @@ export default function App() {
         await saveAnalysis(validSession, analysis, chatMessages, currentAnalysisProjectId)
         setMemorySaveState('saved')
         if (memoryOpen) {
-          const rows = await listSavedAnalyses(validSession)
-          setSavedAnalyses(rows)
+          const rows = await listSavedAnalyses(validSession, activeProjectId)
+          setSavedAnalyses(rows.map((row) => ({ ...row, can_delete: row.user_id === validSession?.user?.id })))
         }
       } catch (err) {
         setMemorySaveState('error')
@@ -184,7 +184,7 @@ export default function App() {
       }
     }, 700)
     return () => window.clearTimeout(timeout)
-  }, [analysis, chatMessages, authSession, currentAnalysisOwner, currentAnalysisProjectId, memoryOpen])
+  }, [analysis, chatMessages, authSession, currentAnalysisOwner, currentAnalysisProjectId, activeProjectId, memoryOpen])
 
   const hasConfiguredApiKey = Boolean(
     envStatus.gemini_configured,
@@ -313,7 +313,8 @@ export default function App() {
     try {
       const session = await getValidSession(authSession)
       if (session) setAuthSession(session)
-      setSavedAnalyses(await listSavedAnalyses(session, activeProjectId))
+      const rows = await listSavedAnalyses(session, activeProjectId)
+      setSavedAnalyses(rows.map((row) => ({ ...row, can_delete: row.user_id === session?.user?.id })))
     } catch (err) {
       setMemoryError(err.message || 'Could not load saved memory.')
     } finally {

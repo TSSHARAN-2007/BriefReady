@@ -192,10 +192,14 @@ drop policy if exists "Users can read their saved analyses" on public.saved_anal
 drop policy if exists "Users can insert their saved analyses" on public.saved_analyses;
 drop policy if exists "Users can update their saved analyses" on public.saved_analyses;
 drop policy if exists "Users can delete their saved analyses" on public.saved_analyses;
+drop policy if exists "Users can read their own saved analyses" on public.saved_analyses;
+drop policy if exists "Users can save their own analyses" on public.saved_analyses;
+drop policy if exists "Users can update their own analyses" on public.saved_analyses;
+drop policy if exists "Users can delete their own analyses" on public.saved_analyses;
 create policy "Owners and project members can read saved analyses" on public.saved_analyses for select to authenticated using (user_id = (select auth.uid()) or public.can_access_project(project_id));
 create policy "Owners can insert saved analyses" on public.saved_analyses for insert to authenticated with check (user_id = (select auth.uid()) and (project_id is null or public.can_access_project(project_id)));
 create policy "Owners and project members can update saved analyses" on public.saved_analyses for update to authenticated using (user_id = (select auth.uid()) or public.can_access_project(project_id)) with check (user_id = (select auth.uid()) or public.can_access_project(project_id));
-create policy "Owners and project members can delete saved analyses" on public.saved_analyses for delete to authenticated using (user_id = (select auth.uid()) or public.can_access_project(project_id));
+create policy "Owners can delete saved analyses" on public.saved_analyses for delete to authenticated using (user_id = (select auth.uid()));
 revoke insert, update on public.saved_analyses from authenticated;
 grant select, delete on public.saved_analyses to authenticated;
 

@@ -216,7 +216,7 @@ async function requestMemory(path, session, { method = 'GET', body } = {}) {
 
 export function listSavedAnalyses(session, projectId = null) {
   const projectFilter = projectId ? `&project_id=eq.${encodeURIComponent(projectId)}` : '&project_id=is.null'
-  return requestMemory(`?select=analysis_id,title,analysis,chat_messages,project_id,created_at,updated_at${projectFilter}&order=updated_at.desc&limit=50`, session)
+  return requestMemory(`?select=analysis_id,user_id,title,analysis,chat_messages,project_id,created_at,updated_at${projectFilter}&order=updated_at.desc&limit=50`, session)
 }
 
 export function saveAnalysis(session, analysis, chatMessages, projectId = null) {

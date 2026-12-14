@@ -44,7 +44,7 @@ The app’s signup code flow requires a Supabase confirmation email template tha
 
 Set the Supabase password minimum to four characters to match the signup form. Until that project setting is changed, Supabase may enforce its existing minimum.
 
-Gemini-powered analysis, OCR, and help require `GEMINI_API_KEY` in the backend deployment environment. Never put API keys or Supabase service-role keys in frontend code.
+Gemini-powered analysis, OCR, and help require `GEMINI_API_KEY` in the backend deployment environment.
 
 ## Database setup
 
@@ -69,4 +69,4 @@ The organization and shared-project schema is in `backend/database/organizations
 
 See `docs/hosted-setup.md` for hosted Auth and email configuration details.
 
-Crafted by: THOTA SIMHA SHARAN and Sarikonda Raghavendra Raju
+## Crafted by: THOTA SIMHA SHARAN and Sarikonda Raghavendra Raju

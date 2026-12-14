@@ -1,15 +1,47 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   Check,
   CheckSquare,
   Copy,
   Download,
+  Headphones,
+  History,
   Plus,
+  RotateCcw,
+  Save,
   ShieldCheck,
   Square,
   Trash2,
 } from 'lucide-react'
+
+const MAX_VERSIONS = 30
+
+function versionsKey(analysisId) {
+  return `briefready.versions.${analysisId}`
+}
+
+function readVersions(analysisId) {
+  try {
+    const stored = JSON.parse(localStorage.getItem(versionsKey(analysisId)) || '[]')
+    return Array.isArray(stored) ? stored : []
+  } catch {
+    return []
+  }
+}
+
+function saveBlob(filename, content, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function csvCell(value) {
+  return `"${String(value ?? '').replaceAll('"', '""')}"`
+}
 
 function toMarkdown(analysis, approved) {
   const b = analysis.brief
@@ -53,6 +85,52 @@ export default function EditableBriefPanel({ analysis, onUpdateAnalysis }) {
   const [copied, setCopied] = useState(false)
   const [approved, setApproved] = useState(false)
   const [newDeliverable, setNewDeliverable] = useState('')
+  const [isReading, setIsReading] = useState(false)
+  const [speechMessage, setSpeechMessage] = useState('')
+  const [versions, setVersions] = useState([])
+  const [versionMessage, setVersionMessage] = useState('')
+  const lastVersionFingerprint = useRef('')
+
+  useEffect(() => {
+    const stored = readVersions(analysis.analysis_id)
+    setVersions(stored)
+    lastVersionFingerprint.current = stored[0] ? JSON.stringify(stored[0].analysis) : ''
+  }, [analysis.analysis_id])
+
+  const createVersion = (snapshot, label = 'Auto-save') => {
+    const fingerprint = JSON.stringify(snapshot)
+    if (fingerprint === lastVersionFingerprint.current) return
+    const stored = readVersions(analysis.analysis_id)
+    if (stored[0] && JSON.stringify(stored[0].analysis) === fingerprint) {
+      lastVersionFingerprint.current = fingerprint
+      return
+    }
+    const version = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      label,
+      createdAt: new Date().toISOString(),
+      analysis: JSON.parse(fingerprint),
+    }
+    const next = [version, ...stored].slice(0, MAX_VERSIONS)
+    try {
+      localStorage.setItem(versionsKey(analysis.analysis_id), JSON.stringify(next))
+      lastVersionFingerprint.current = fingerprint
+      setVersions(next)
+      setVersionMessage(label === 'Manual save' ? 'Version saved on this device.' : '')
+    } catch {
+      setVersionMessage('Version history is full. Clear some browser storage and try again.')
+    }
+  }
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => createVersion(analysis), 1200)
+    return () => window.clearTimeout(timeout)
+  }, [analysis])
+
+  const restoreVersion = (version) => {
+    onUpdateAnalysis(JSON.parse(JSON.stringify(version.analysis)))
+    setVersionMessage(`Restored ${new Date(version.createdAt).toLocaleString()}.`)
+  }
 
   const updateBriefField = (field, value) => {
     onUpdateAnalysis({
@@ -123,13 +201,63 @@ export default function EditableBriefPanel({ analysis, onUpdateAnalysis }) {
 
   const handleDownload = () => {
     const md = toMarkdown(analysis, approved)
-    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `briefready-${analysis.analysis_id}.md`
-    a.click()
-    URL.revokeObjectURL(url)
+    saveBlob(`briefready-${analysis.analysis_id}.md`, md, 'text/markdown;charset=utf-8')
+  }
+
+  const handleExportJson = () => {
+    saveBlob(
+      `briefready-${analysis.analysis_id}.json`,
+      JSON.stringify({ format: 'briefready-project-brief-v1', exported_at: new Date().toISOString(), analysis }, null, 2),
+      'application/json;charset=utf-8',
+    )
+  }
+
+  const handleExportJiraCsv = () => {
+    const overview = analysis.brief.overview
+    const rows = [
+      ['Issue Type', 'Summary', 'Description', 'Priority', 'Labels'],
+      ...analysis.deliverables_checklist.map((item) => [
+        'Task', item.title,
+        `${overview}\nStatus: ${item.status.replaceAll('_', ' ')}\nTimeline: ${analysis.brief.timeline}\nBudget: ${analysis.brief.budget}`,
+        item.status === 'confirmed' ? 'Medium' : 'Low', 'briefready,deliverable',
+      ]),
+      ...analysis.requirements.map((item) => [
+        'Task', item.title,
+        `${item.rationale}${item.quote ? `\nSource: ${item.quote}` : ''}`,
+        item.status === 'missing' ? 'High' : item.status === 'unclear' ? 'Medium' : 'Low',
+        `briefready,${item.status}`,
+      ]),
+    ]
+    saveBlob(`briefready-${analysis.analysis_id}-jira.csv`, rows.map((row) => row.map(csvCell).join(',')).join('\r\n'), 'text/csv;charset=utf-8')
+  }
+
+  const toggleReadAloud = () => {
+    if (!('speechSynthesis' in window)) {
+      setSpeechMessage('Read-aloud is not supported in this browser.')
+      return
+    }
+    if (isReading) {
+      window.speechSynthesis.cancel()
+      setIsReading(false)
+      return
+    }
+    const brief = analysis.brief
+    const text = [
+      `Project brief: ${analysis.project_type}.`,
+      `Overview. ${brief.overview}`,
+      `Objectives. ${brief.objectives.join('. ')}`,
+      `Scope. ${brief.scope.join('. ')}`,
+      `Timeline. ${brief.timeline}. Budget. ${brief.budget}.`,
+      `Stakeholders and responsibilities. ${brief.stakeholders_and_responsibilities}.`,
+      `Technical preferences. ${brief.technical_preferences}.`,
+      `Deliverables. ${analysis.deliverables_checklist.map((item) => `${item.title}, ${item.status.replaceAll('_', ' ')}`).join('. ')}`,
+    ].filter(Boolean).join('\n')
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.onstart = () => { setSpeechMessage('Reading the current brief aloud.'); setIsReading(true) }
+    utterance.onend = () => { setIsReading(false); setSpeechMessage('') }
+    utterance.onerror = () => { setIsReading(false); setSpeechMessage('Read-aloud could not start. Check your browser audio settings.') }
+    window.speechSynthesis.cancel()
+    window.speechSynthesis.speak(utterance)
   }
 
   const isTbc = (val) => val.toLowerCase().includes('to be confirmed')
@@ -157,6 +285,14 @@ export default function EditableBriefPanel({ analysis, onUpdateAnalysis }) {
         </div>
 
         <div className="flex items-center gap-2">
+          {'speechSynthesis' in window && <button
+            onClick={toggleReadAloud}
+            className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#0e0e12] px-3 py-1.5 text-xs font-semibold text-white transition hover:border-[#E0A33A]"
+            aria-pressed={isReading}
+          >
+            <Headphones className="h-3.5 w-3.5 text-[#E0A33A]" />
+            {isReading ? 'Stop reading' : 'Read brief aloud'}
+          </button>}
           <button
             onClick={handleCopyMarkdown}
             className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#0e0e12] px-3 py-1.5 text-xs font-semibold text-white transition hover:border-[#E0A33A]"
@@ -175,8 +311,37 @@ export default function EditableBriefPanel({ analysis, onUpdateAnalysis }) {
             <Download className="h-3.5 w-3.5" />
             Export .MD
           </button>
+          <button onClick={handleExportJson} className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#0e0e12] px-3 py-1.5 text-xs font-semibold text-white transition hover:border-[#E0A33A]">
+            Export JSON
+          </button>
+          <button onClick={handleExportJiraCsv} className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#0e0e12] px-3 py-1.5 text-xs font-semibold text-white transition hover:border-[#E0A33A]">
+            Jira CSV
+          </button>
         </div>
       </div>
+      {speechMessage && <p role="status" className="text-xs text-zinc-400">{speechMessage}</p>}
+
+      <details className="rounded-2xl border border-white/10 bg-[#141418] p-4">
+        <summary className="flex cursor-pointer list-none items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#E0A33A]">
+          <History className="h-4 w-4" /> Version history <span className="text-zinc-500">({versions.length} / {MAX_VERSIONS})</span>
+        </summary>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] text-zinc-400">Changes are saved after a short pause. History stays in this browser on this device.</p>
+          <button type="button" onClick={() => createVersion(analysis, 'Manual save')} className="flex items-center gap-1.5 rounded-xl border border-[#E0A33A]/40 bg-[#E0A33A]/10 px-3 py-1.5 text-xs font-semibold text-[#F5C56B]">
+            <Save className="h-3.5 w-3.5" /> Save version now
+          </button>
+        </div>
+        {versionMessage && <p role="status" className="mt-2 text-xs text-zinc-400">{versionMessage}</p>}
+        <ol className="mt-3 space-y-2">
+          {versions.map((version, index) => <li key={version.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/8 bg-[#0d0d10] px-3 py-2">
+            <span className="text-xs text-zinc-300"><strong className="text-white">{version.label === 'Manual save' ? 'Saved version' : `Version ${versions.length - index}`}</strong> · {new Date(version.createdAt).toLocaleString()}</span>
+            <button type="button" onClick={() => restoreVersion(version)} className="flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1 text-[11px] text-zinc-300 hover:border-[#E0A33A]/40">
+              <RotateCcw className="h-3 w-3" /> Restore
+            </button>
+          </li>)}
+          {versions.length === 0 && <li className="text-xs text-zinc-500">No versions yet. Edit the brief or save one now.</li>}
+        </ol>
+      </details>
 
       {/* Deliverables Checklist */}
       <div className="rounded-2xl border border-white/10 bg-[#141418] p-4">

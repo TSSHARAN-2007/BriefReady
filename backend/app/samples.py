@@ -38,6 +38,15 @@ SAMPLE_REQUESTS: List[Dict[str, str]] = [
             "Our total budget is ₹5,000 and we need everything launched in 2 days."
         ),
     },
+    {
+        "id": "accounting-website",
+        "label": "Accounting Firm Website",
+        "tag": "Missing Decisions",
+        "text": (
+            "We need a modern website quickly for our accounting firm, with contact forms, "
+            "services info, and client onboarding."
+        ),
+    },
 ]
 
 

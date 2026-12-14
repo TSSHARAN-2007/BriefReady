@@ -1,74 +1,60 @@
-# BriefReady
+# BriefReady — AI Business Analyst & Requirement Intelligence
 
-**AI business analysis and requirement intelligence for client project requests**  
-Team Le_Hope · CodeAstra India 2026 National Hackathon
+**Team Le_Hope · CodeAstra India 2026 National Hackathon**
 
-🌐 **Live site:** [briefready-pi.vercel.app](https://briefready-pi.vercel.app/)  
-📦 **Repository:** [TSSHARAN-2007/BriefReady](https://github.com/TSSHARAN-2007/BriefReady)
-
-BriefReady turns an unstructured project request—such as a client email or message—into a grounded, editable project brief. It identifies what is confirmed, unclear, and missing, then helps users resolve open decisions before work begins.
+BriefReady turns an unstructured client request into a grounded, editable project brief. It separates confirmed, unclear, and missing requirements; calculates readiness; asks adaptive questions; and helps teams refine the result before work begins.
 
 ## Features
 
-- **Requirement analysis:** Organizes details into confirmed, unclear, and missing requirements. It flags vague wording, possible contradictions, and stakeholder gaps.
-- **Readiness scoring:** Calculates an overall readiness score and supporting dimensions from the extracted requirements and confirmed answers.
-- **Adaptive MCQs:** Presents multiple-choice questions linked to unresolved requirements. Users can select an option or enter a custom answer; applying it updates the brief and score.
-- **Editable brief and checklist:** Creates a structured project brief and a deliverables checklist that distinguishes confirmed items from items still to be confirmed.
-- **Client questions:** Produces prioritized clarification questions that users can prepare for a client.
-- **AI follow-up chat:** Lets users clarify details in a conversation. Suggested brief updates require the user to apply them.
-- **Guest and account modes:** Guests can use the analysis tools, but their work is temporary. Signed-in users can save, revisit, and delete briefs and conversations.
-- **Sample requests:** Includes two sample project requests for trying the workflow.
-- **Demo preview:** Provides a local preview flow when a Gemini API key is not configured. Live AI features require a valid key.
+- Requirement analysis with quote grounding, vague wording and contradiction alerts, stakeholder checks, and readiness scoring.
+- Adaptive MCQs and an AI follow-up chat that suggests brief updates for the user to apply.
+- Editable briefs, a deliverables checklist, and prioritized client questions.
+- Text extraction from TXT, Markdown, text-based PDF, and DOCX files up to 4 MB. Scanned PDFs without a text layer need OCR before upload.
+- Browser speech dictation for request entry and read-aloud for the current brief where the browser supports the Web Speech APIs.
+- Local version history with restore, stored in the current browser on the current device.
+- Team review comments with an export/import package workflow. Share the JSON package with a teammate, then import their updated package to merge feedback. Comments stay in the browser until exported.
+- Markdown and structured JSON exports, plus Jira-compatible CSV for Jira's CSV import.
+- Guest mode for temporary work. Signed-in users can save and revisit briefs and chats privately through Supabase.
 
 ## Technology
 
-| Area | Technology | Role |
-|---|---|---|
-| Frontend | React 19, Vite, Tailwind CSS, Framer Motion | Responsive interactive website |
-| Backend | Python, FastAPI, Pydantic | API endpoints, validation, scoring, and serving the built frontend locally |
-| AI | Google Gemini via the Google GenAI Python SDK | Requirement analysis, follow-up chat, and question rewriting; the backend defaults to `gemini-3.5-flash-lite` |
-| Authentication and database | Supabase Auth and Postgres | User accounts and saved analysis history |
-| Hosting | Vercel multi-service configuration | Routes `/api/*` requests to the backend and other paths to the frontend |
+- Frontend: React 19, Vite, Tailwind CSS, Framer Motion
+- Backend: Python, FastAPI, Pydantic
+- AI: Google Gemini via the Google GenAI Python SDK
+- Authentication and saved history: Supabase Auth and PostgreSQL with row-level security
+- Hosting: Vercel frontend and backend services
 
-The Gemini key is read by the backend from its environment. The browser receives only the Supabase project URL and publishable key needed for login. Do not expose Gemini keys or Supabase service-role keys in frontend code.
+## Run locally on Windows
 
-## How the analysis works
+1. Open PowerShell in the project backend folder:
+   ```powershell
+   Set-Location "C:\Users\tssha\OneDrive\Documents\CodeAstra_Hackathon\BriefReady-full-project\backend"
+   ```
+2. Create the environment and install dependencies:
+   ```powershell
+   py -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   ```
+3. Configure `backend/.env` with a Gemini API key. Supabase URL and publishable key are used by the browser for login. Never put a Gemini key or Supabase service-role key in frontend code.
+4. Start the app:
+   ```powershell
+   .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir . --reload --port 8001
+   ```
+5. Open [http://127.0.0.1:8001](http://127.0.0.1:8001).
 
-1. The frontend sends the project request to the FastAPI `/api/analyze` endpoint.
-2. Gemini returns structured data for requirements, the brief, questions, checklist, and unresolved decisions.
-3. The backend validates and enriches the response, verifies quoted text against the original request, links MCQs to open requirements, and calculates readiness scores.
-4. The user can answer MCQs, edit the brief, ask follow-up questions, and apply suggested changes.
-5. When signed in, the current brief and chat history are saved to the user's Supabase account.
+If Gemini is not configured, the demo requests still work with sample analysis. Live AI analysis and chat require the backend Gemini key. Sign-in requires the existing Supabase project configuration.
 
-## Supabase login and saved memory
+## Saved history
 
-- Guest mode includes the analysis tools, but guest analyses and chats are not saved as account memory.
-- Signed-in users can save and manage their analysis history.
-- Saved records use the `saved_analyses` Postgres table. The SQL and Row Level Security policies are in `backend/database/saved_analyses.sql`.
-- Row Level Security restricts each signed-in user to their own saved records.
-- For local email confirmation, configure the Supabase Auth Site URL as `http://127.0.0.1:8001` and allow the local redirect URLs used by the project, including `http://127.0.0.1:8001` and `http://localhost:8001`.
+Guest analyses are temporary. Signed-in users can save and manage their history in Supabase. The schema and row-level security policies are in `backend/database/saved_analyses.sql`; the existing table uses owner-only access. Local versions and team review comments are stored in browser storage and can be exported for backup or sharing.
 
-## Vercel deployment
+## Rebuild the frontend
 
-The repository root contains `vercel.json`, which declares two services:
+From `frontend`, run:
 
-- `backend`: FastAPI application rooted at `backend/`.
-- `frontend`: Vite application rooted at `frontend/`.
-
-Public routing sends `/api/*` to the backend and all other paths to the frontend. Set the required backend environment variables in Vercel for the production environment, then redeploy after changing them. Do not commit `.env` files or paste secret keys into the frontend.
-
-## Project structure
-
-```text
-backend/
-  app/                 FastAPI routes, Gemini integration, schemas, and scoring
-  database/            Supabase saved-history table and RLS SQL
-  tests/               Backend API tests
-  .env.example         Environment-variable template
-frontend/
-  src/                 React application and UI components
-  public/              Public static files, including the favicon
-  dist/                Built frontend served by FastAPI locally
-vercel.json            Vercel multi-service routing configuration
+```powershell
+npm install
+npm run build
 ```
 
+Vercel is connected to the GitHub repository and deploys the production branch after a push. Required backend environment variables must be configured in Vercel.

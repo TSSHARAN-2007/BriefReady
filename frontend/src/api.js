@@ -1,8 +1,9 @@
 const API_BASE = ''
 
 async function request(path, options = {}) {
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData
   const res = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    headers: { ...(isFormData ? {} : { 'Content-Type': 'application/json' }), ...(options.headers || {}) },
     ...options,
   })
   if (!res.ok) {
@@ -31,4 +32,9 @@ export const api = {
     request('/api/apply-suggestion', { method: 'POST', body: JSON.stringify(payload) }),
   rewriteQuestions: (payload) =>
     request('/api/rewrite-questions', { method: 'POST', body: JSON.stringify(payload) }),
+  extractDocument: (file) => {
+    const form = new FormData()
+    form.append('file', file)
+    return request('/api/extract-document', { method: 'POST', body: form })
+  },
 }

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import os
+from io import BytesIO
 from pathlib import Path
 from typing import Dict
+from zipfile import ZipFile
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from docx import Document
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -41,6 +44,10 @@ app = FastAPI(
     description="AI-powered Business Analyst turning vague requests into structured briefs using Gemini.",
     version="1.0.0",
 )
+
+MAX_DOCUMENT_BYTES = 4 * 1024 * 1024
+MAX_UNPACKED_DOCX_BYTES = 20 * 1024 * 1024
+SUPPORTED_DOCUMENT_TYPES = {".txt", ".md", ".pdf", ".docx"}
 
 app.add_middleware(
     CORSMiddleware,
@@ -82,6 +89,60 @@ def supabase_config() -> Dict[str, object]:
 @app.get("/api/samples")
 def get_samples():
     return {"samples": SAMPLE_REQUESTS}
+
+
+@app.post("/api/extract-document")
+async def extract_document(file: UploadFile = File(...)) -> Dict[str, object]:
+    """Extract readable text from a small text, Markdown, PDF, or Word document."""
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in SUPPORTED_DOCUMENT_TYPES:
+        raise HTTPException(
+            status_code=415,
+            detail="Upload a .txt, .md, .pdf, or .docx file.",
+        )
+
+    content = await file.read(MAX_DOCUMENT_BYTES + 1)
+    await file.close()
+    if len(content) > MAX_DOCUMENT_BYTES:
+        raise HTTPException(status_code=413, detail="The document must be 4 MB or smaller.")
+    if not content:
+        raise HTTPException(status_code=400, detail="The uploaded document is empty.")
+
+    try:
+        if suffix in {".txt", ".md"}:
+            text = content.decode("utf-8-sig")
+        elif suffix == ".pdf":
+            from pypdf import PdfReader
+
+            reader = PdfReader(BytesIO(content), strict=False)
+            text = "\n\n".join(page.extract_text() or "" for page in reader.pages)
+        else:
+            with ZipFile(BytesIO(content)) as archive:
+                unpacked_size = sum(item.file_size for item in archive.infolist())
+            if unpacked_size > MAX_UNPACKED_DOCX_BYTES:
+                raise HTTPException(status_code=413, detail="The extracted Word document must be 20 MB or smaller.")
+            document = Document(BytesIO(content))
+            text = "\n".join(paragraph.text for paragraph in document.paragraphs)
+            for table in document.tables:
+                text += "\n" + "\n".join(
+                    " | ".join(cell.text for cell in row.cells) for row in table.rows
+                )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail="This document could not be read. Try exporting it as text or PDF.") from exc
+
+    text = text.replace("\x00", "").strip()
+    if not text:
+        detail = (
+            "No selectable text was found. Scanned PDFs need OCR; upload a text-based PDF or Word document."
+            if suffix == ".pdf"
+            else "No readable text was found in this document."
+        )
+        raise HTTPException(status_code=422, detail=detail)
+    if len(text) > 12000:
+        text = text[:12000]
+    return {"filename": file.filename or "document", "text": text, "characters": len(text)}
 
 
 @app.post("/api/analyze", response_model=BriefAnalysisResponse)

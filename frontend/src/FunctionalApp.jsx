@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertCircle,
@@ -7,10 +7,14 @@ import {
   HelpCircle,
   LayoutGrid,
   Loader2,
+  FileUp,
+  Mic,
+  MicOff,
   LogIn,
   LogOut,
   MessageSquareText,
   Sparkles,
+  Upload,
   BookOpen,
   Wand2,
 } from 'lucide-react'
@@ -23,6 +27,8 @@ import OriginalRequestPanel from './components/OriginalRequestPanel'
 import ReadinessGauge from './components/ReadinessGauge'
 import RequirementBoard from './components/RequirementBoard'
 import SavedMemoryPanel from './components/SavedMemoryPanel'
+import ReviewPanel from './components/ReviewPanel'
+import { isReviewPackage, mergeReviewComments, writeReviewComments } from './reviews'
 import {
   consumeAuthRedirect,
   deleteSavedAnalysis,
@@ -64,6 +70,12 @@ export default function App() {
 
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
+  const [isExtracting, setIsExtracting] = useState(false)
+  const [isDictating, setIsDictating] = useState(false)
+  const [dictationSupported, setDictationSupported] = useState(false)
+  const recognitionRef = useRef(null)
+  const uploadRef = useRef(null)
+  const reviewImportRef = useRef(null)
 
   const [isApplyingMcq, setIsApplyingMcq] = useState(false)
   const [chatMessages, setChatMessages] = useState([])
@@ -76,10 +88,82 @@ export default function App() {
       .samples()
       .then((d) => {
         const list = d.samples || []
-        setSamples(list.slice(0, 2))
+        setSamples(list.slice(0, 3))
       })
       .catch(() => {})
   }, [])
+
+  useEffect(() => {
+    setDictationSupported(Boolean(window.SpeechRecognition || window.webkitSpeechRecognition))
+    return () => recognitionRef.current?.stop()
+  }, [])
+
+  const handleDocumentUpload = async (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setErrorMsg('')
+    setIsExtracting(true)
+    try {
+      const result = await api.extractDocument(file)
+      setRawRequest(result.text)
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not extract text from this document.')
+    } finally {
+      setIsExtracting(false)
+    }
+  }
+
+  const handleReviewPackageImport = async (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setErrorMsg('')
+    try {
+      if (file.size > 15 * 1024 * 1024) throw new Error('Review packages must be 15 MB or smaller.')
+      const data = JSON.parse(await file.text())
+      if (!isReviewPackage(data)) throw new Error('This is not a valid BriefReady review package.')
+      const comments = mergeReviewComments([], data.comments)
+      writeReviewComments(data.analysis.analysis_id, comments)
+      setAnalysis(data.analysis)
+      setRawRequest(data.analysis.raw_request)
+      setChatMessages([])
+      setCurrentAnalysisOwner(null)
+      setAppliedSuggestionIds(new Set())
+      setActiveTab('brief')
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not import this review package.')
+    }
+  }
+
+  const toggleDictation = () => {
+    if (recognitionRef.current) {
+      recognitionRef.current.stop()
+      recognitionRef.current = null
+      setIsDictating(false)
+      return
+    }
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!SpeechRecognition) return
+    const recognition = new SpeechRecognition()
+    recognition.lang = navigator.language || 'en-US'
+    recognition.interimResults = false
+    recognition.continuous = false
+    recognition.onresult = (event) => {
+      const spoken = event.results?.[0]?.[0]?.transcript?.trim()
+      if (spoken) setRawRequest((current) => `${current.trim()}${current.trim() ? '\n' : ''}${spoken}`)
+    }
+    recognition.onerror = (event) => {
+      if (event.error !== 'no-speech' && event.error !== 'aborted') setErrorMsg(`Dictation stopped: ${event.error}.`)
+    }
+    recognition.onend = () => {
+      recognitionRef.current = null
+      setIsDictating(false)
+    }
+    recognitionRef.current = recognition
+    setIsDictating(true)
+    recognition.start()
+  }
 
   useEffect(() => {
     let active = true
@@ -364,6 +448,25 @@ export default function App() {
               <span><span className="terminal-caret">&gt;</span> REQUEST_INPUT</span>
               <span className="mono-muted">{rawRequest.trim().split(/\s+/).filter(Boolean).length} WORDS</span>
             </div>
+            <div className="flex flex-wrap gap-2 px-4 pt-3">
+              <input ref={reviewImportRef} type="file" accept=".json,application/json" className="sr-only" onChange={handleReviewPackageImport} aria-label="Import a BriefReady review package" />
+              <button type="button" className="ghost-button" onClick={() => reviewImportRef.current?.click()}>
+                <FileUp className="h-4 w-4" /> Import review package
+              </button>
+              <span className="self-center text-[10px] text-zinc-500">Continue a brief shared by a teammate</span>
+            </div>
+            <div className="flex flex-wrap gap-2 px-4 pt-3">
+              <input ref={uploadRef} type="file" accept=".txt,.md,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="sr-only" onChange={handleDocumentUpload} aria-label="Upload a project request document" />
+              <button type="button" className="ghost-button" onClick={() => uploadRef.current?.click()} disabled={isExtracting}>
+                {isExtracting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                {isExtracting ? 'Extracting text…' : 'Upload document'}
+              </button>
+              {dictationSupported && <button type="button" className="ghost-button" onClick={toggleDictation} aria-pressed={isDictating}>
+                {isDictating ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                {isDictating ? 'Stop dictation' : 'Dictate request'}
+              </button>}
+              <span className="self-center text-[10px] text-zinc-500">TXT, MD, PDF or DOCX · 4 MB max</span>
+            </div>
             <textarea
               value={rawRequest}
               onChange={(event) => setRawRequest(event.target.value)}
@@ -430,7 +533,7 @@ export default function App() {
                 <div className="workspace-content">
                   {activeTab === 'board' && <><OriginalRequestPanel rawRequest={analysis.raw_request} activeQuote={hoveredQuote} vagueTerms={analysis.vague_terms} /><ReadinessGauge analysis={analysis} /><RequirementBoard analysis={analysis} onHoverQuote={setHoveredQuote} onJumpToQA={() => setActiveTab('qa')} /></>}
                   {activeTab === 'qa' && <AdaptiveQAPanel analysis={analysis} onApplyMcqs={handleApplyMcqs} isApplyingMcq={isApplyingMcq} chatMessages={chatMessages} onSendChat={handleSendChat} isChatting={isChatting} onApplySuggestion={handleApplySuggestion} appliedSuggestionIds={appliedSuggestionIds} />}
-                  {activeTab === 'brief' && <EditableBriefPanel analysis={analysis} onUpdateAnalysis={setAnalysis} />}
+                  {activeTab === 'brief' && <><EditableBriefPanel analysis={analysis} onUpdateAnalysis={setAnalysis} /><ReviewPanel analysis={analysis} /></>}
                   {activeTab === 'questions' && <ClientQuestionsPanel analysis={analysis} onRewriteQuestions={handleRewriteQuestions} />}
                 </div>
               </section>

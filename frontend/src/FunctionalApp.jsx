@@ -7,7 +7,6 @@ import {
   HelpCircle,
   LayoutGrid,
   Loader2,
-  FileUp,
   Mic,
   MicOff,
   LogIn,
@@ -28,7 +27,8 @@ import ReadinessGauge from './components/ReadinessGauge'
 import RequirementBoard from './components/RequirementBoard'
 import SavedMemoryPanel from './components/SavedMemoryPanel'
 import ReviewPanel from './components/ReviewPanel'
-import { isReviewPackage, mergeReviewComments, writeReviewComments } from './reviews'
+import HelpChatWidget from './components/HelpChatWidget'
+import OrganizationWorkspace from './components/OrganizationWorkspace'
 import {
   consumeAuthRedirect,
   deleteSavedAnalysis,
@@ -63,6 +63,8 @@ export default function App() {
   const [memoryError, setMemoryError] = useState('')
   const [memorySaveState, setMemorySaveState] = useState('')
   const [currentAnalysisOwner, setCurrentAnalysisOwner] = useState(null)
+  const [activeProjectId, setActiveProjectId] = useState(null)
+  const [currentAnalysisProjectId, setCurrentAnalysisProjectId] = useState(null)
 
   const [analysis, setAnalysis] = useState(null)
   const [activeTab, setActiveTab] = useState('board')
@@ -75,7 +77,6 @@ export default function App() {
   const [dictationSupported, setDictationSupported] = useState(false)
   const recognitionRef = useRef(null)
   const uploadRef = useRef(null)
-  const reviewImportRef = useRef(null)
 
   const [isApplyingMcq, setIsApplyingMcq] = useState(false)
   const [chatMessages, setChatMessages] = useState([])
@@ -111,28 +112,6 @@ export default function App() {
       setErrorMsg(err.message || 'Could not extract text from this document.')
     } finally {
       setIsExtracting(false)
-    }
-  }
-
-  const handleReviewPackageImport = async (event) => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
-    setErrorMsg('')
-    try {
-      if (file.size > 15 * 1024 * 1024) throw new Error('Review packages must be 15 MB or smaller.')
-      const data = JSON.parse(await file.text())
-      if (!isReviewPackage(data)) throw new Error('This is not a valid BriefReady review package.')
-      const comments = mergeReviewComments([], data.comments)
-      writeReviewComments(data.analysis.analysis_id, comments)
-      setAnalysis(data.analysis)
-      setRawRequest(data.analysis.raw_request)
-      setChatMessages([])
-      setCurrentAnalysisOwner(null)
-      setAppliedSuggestionIds(new Set())
-      setActiveTab('brief')
-    } catch (err) {
-      setErrorMsg(err.message || 'Could not import this review package.')
     }
   }
 
@@ -178,6 +157,7 @@ export default function App() {
       }
       if (active) {
         setAuthSession(session)
+        if (session?.recovery) setAuthModalOpen(true)
         setAuthReady(true)
       }
     }
@@ -192,7 +172,7 @@ export default function App() {
       try {
         const validSession = await getValidSession(authSession)
         if (validSession) setAuthSession(validSession)
-        await saveAnalysis(validSession, analysis, chatMessages)
+        await saveAnalysis(validSession, analysis, chatMessages, currentAnalysisProjectId)
         setMemorySaveState('saved')
         if (memoryOpen) {
           const rows = await listSavedAnalyses(validSession)
@@ -204,7 +184,7 @@ export default function App() {
       }
     }, 700)
     return () => window.clearTimeout(timeout)
-  }, [analysis, chatMessages, authSession, currentAnalysisOwner, memoryOpen])
+  }, [analysis, chatMessages, authSession, currentAnalysisOwner, currentAnalysisProjectId, memoryOpen])
 
   const hasConfiguredApiKey = Boolean(
     envStatus.gemini_configured,
@@ -225,6 +205,7 @@ export default function App() {
       })
       setAnalysis(result)
       setCurrentAnalysisOwner(authSession?.user?.id || null)
+      setCurrentAnalysisProjectId(authSession?.user?.id ? activeProjectId : null)
       setChatMessages([])
       setAppliedSuggestionIds(new Set())
       setActiveTab('board')
@@ -237,7 +218,8 @@ export default function App() {
 
   const handleLoadSample = (sample) => {
     setRawRequest(sample.text)
-    runAnalyze(sample.text)
+    setAnalysis(null)
+    setErrorMsg('')
   }
 
   const handleApplyMcqs = async (answers) => {
@@ -331,7 +313,7 @@ export default function App() {
     try {
       const session = await getValidSession(authSession)
       if (session) setAuthSession(session)
-      setSavedAnalyses(await listSavedAnalyses(session))
+      setSavedAnalyses(await listSavedAnalyses(session, activeProjectId))
     } catch (err) {
       setMemoryError(err.message || 'Could not load saved memory.')
     } finally {
@@ -344,6 +326,8 @@ export default function App() {
     setRawRequest(item.analysis?.raw_request || '')
     setChatMessages(item.chat_messages || [])
     setCurrentAnalysisOwner(authSession?.user?.id || null)
+    setCurrentAnalysisProjectId(item.project_id || null)
+    setActiveProjectId(item.project_id || null)
     setMemoryOpen(false)
     setActiveTab('board')
     setErrorMsg('')
@@ -411,6 +395,7 @@ export default function App() {
           <div className="top-actions">
             {authSession?.user ? (
               <>
+                <OrganizationWorkspace session={authSession} onProjectChange={setActiveProjectId} />
                 <button className="ghost-button" onClick={handleOpenMemory}><BookOpen className="h-4 w-4" /> Saved briefs</button>
                 <button className="upgrade-button" onClick={handleSignOut}><LogOut className="h-4 w-4" /> Sign out</button>
               </>
@@ -449,14 +434,7 @@ export default function App() {
               <span className="mono-muted">{rawRequest.trim().split(/\s+/).filter(Boolean).length} WORDS</span>
             </div>
             <div className="flex flex-wrap gap-2 px-4 pt-3">
-              <input ref={reviewImportRef} type="file" accept=".json,application/json" className="sr-only" onChange={handleReviewPackageImport} aria-label="Import a BriefReady review package" />
-              <button type="button" className="ghost-button" onClick={() => reviewImportRef.current?.click()}>
-                <FileUp className="h-4 w-4" /> Import review package
-              </button>
-              <span className="self-center text-[10px] text-zinc-500">Continue a brief shared by a teammate</span>
-            </div>
-            <div className="flex flex-wrap gap-2 px-4 pt-3">
-              <input ref={uploadRef} type="file" accept=".txt,.md,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="sr-only" onChange={handleDocumentUpload} aria-label="Upload a project request document" />
+              <input ref={uploadRef} type="file" accept=".txt,.md,.pdf,.docx,.png,.jpg,.jpeg,.webp,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg,image/webp" className="sr-only" onChange={handleDocumentUpload} aria-label="Upload a project request document" />
               <button type="button" className="ghost-button" onClick={() => uploadRef.current?.click()} disabled={isExtracting}>
                 {isExtracting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
                 {isExtracting ? 'Extracting text…' : 'Upload document'}
@@ -465,17 +443,16 @@ export default function App() {
                 {isDictating ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                 {isDictating ? 'Stop dictation' : 'Dictate request'}
               </button>}
-              <span className="self-center text-[10px] text-zinc-500">TXT, MD, PDF or DOCX · 4 MB max</span>
+              <span className="self-center text-[10px] text-zinc-500">TXT, MD, PDF, DOCX or images · 20 MB max · scanned files use Gemini OCR</span>
             </div>
             <textarea
               value={rawRequest}
               onChange={(event) => setRawRequest(event.target.value)}
-              onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') runAnalyze() }}
               placeholder="Paste a project request, client email, message, or early idea..."
               aria-label="Project request"
             />
             <div className="module-footer">
-              <span className="hint"><kbd>⌘</kbd><kbd>↵</kbd> to run analysis</span>
+              <span className="hint">Edit your request, then press Analyze</span>
               <button className="analyze-button" disabled={isAnalyzing || rawRequest.trim().length < 10} onClick={() => runAnalyze()}>
                 {isAnalyzing ? <><span className="spinner" /> Analyzing request</> : <>Analyze request <Wand2 className="h-4 w-4" /> </>}
               </button>
@@ -533,7 +510,7 @@ export default function App() {
                 <div className="workspace-content">
                   {activeTab === 'board' && <><OriginalRequestPanel rawRequest={analysis.raw_request} activeQuote={hoveredQuote} vagueTerms={analysis.vague_terms} /><ReadinessGauge analysis={analysis} /><RequirementBoard analysis={analysis} onHoverQuote={setHoveredQuote} onJumpToQA={() => setActiveTab('qa')} /></>}
                   {activeTab === 'qa' && <AdaptiveQAPanel analysis={analysis} onApplyMcqs={handleApplyMcqs} isApplyingMcq={isApplyingMcq} chatMessages={chatMessages} onSendChat={handleSendChat} isChatting={isChatting} onApplySuggestion={handleApplySuggestion} appliedSuggestionIds={appliedSuggestionIds} />}
-                  {activeTab === 'brief' && <><EditableBriefPanel analysis={analysis} onUpdateAnalysis={setAnalysis} /><ReviewPanel analysis={analysis} /></>}
+                  {activeTab === 'brief' && <><EditableBriefPanel analysis={analysis} onUpdateAnalysis={setAnalysis} /><ReviewPanel analysis={analysis} onUpdateAnalysis={setAnalysis} /></>}
                   {activeTab === 'questions' && <ClientQuestionsPanel analysis={analysis} onRewriteQuestions={handleRewriteQuestions} />}
                 </div>
               </section>
@@ -556,9 +533,11 @@ export default function App() {
         </div>
       </main>
 
-      {authModalOpen && <AuthModal onClose={() => setAuthModalOpen(false)} onAuthenticated={handleAuthenticated} />}
+      {authModalOpen && <AuthModal onClose={() => setAuthModalOpen(false)} onAuthenticated={handleAuthenticated} session={authSession} recovery={Boolean(authSession?.recovery)} />}
       {memoryOpen && <SavedMemoryPanel items={savedAnalyses} loading={memoryLoading} error={memoryError} onClose={() => setMemoryOpen(false)} onLoad={handleLoadMemory} onDelete={handleDeleteMemory} />}
+      <HelpChatWidget analysis={analysis} />
     </div>
   )
 }
+
 

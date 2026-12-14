@@ -28,6 +28,8 @@ export const api = {
     request('/api/mcq-apply', { method: 'POST', body: JSON.stringify(payload) }),
   chat: (payload) =>
     request('/api/chat', { method: 'POST', body: JSON.stringify(payload) }),
+  helpChat: (payload) =>
+    request('/api/help-chat', { method: 'POST', body: JSON.stringify(payload) }),
   applySuggestion: (payload) =>
     request('/api/apply-suggestion', { method: 'POST', body: JSON.stringify(payload) }),
   rewriteQuestions: (payload) =>
@@ -38,3 +40,4 @@ export const api = {
     return request('/api/extract-document', { method: 'POST', body: form })
   },
 }
+

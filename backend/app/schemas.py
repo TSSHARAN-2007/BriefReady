@@ -198,6 +198,16 @@ class ChatResponse(BaseModel):
     is_demo_mode: bool = False
 
 
+class HelpChatRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    project_context: str = Field(default="", max_length=5000)
+
+
+class HelpChatResponse(BaseModel):
+    reply: str
+    engine_used: str
+
+
 class RewriteQuestionsRequest(BaseModel):
     raw_request: str
     questions: List[ClientQuestion]
@@ -208,3 +218,4 @@ class RewriteQuestionsResponse(BaseModel):
     formatted_message: str
     engine_used: str
     is_demo_mode: bool = False
+

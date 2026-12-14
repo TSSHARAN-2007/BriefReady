@@ -24,6 +24,7 @@ from .ai_engine import (
     rewrite_client_questions,
     run_analysis,
     run_chat,
+    run_help_chat,
 )
 from .samples import SAMPLE_REQUESTS
 from .scoring import apply_mcq_answers, compute_scores
@@ -37,6 +38,8 @@ from .schemas import (
     RewriteQuestionsRequest,
     RewriteQuestionsResponse,
     SuggestedUpdate,
+    HelpChatRequest,
+    HelpChatResponse,
 )
 
 app = FastAPI(
@@ -45,9 +48,9 @@ app = FastAPI(
     version="1.0.0",
 )
 
-MAX_DOCUMENT_BYTES = 4 * 1024 * 1024
+MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
 MAX_UNPACKED_DOCX_BYTES = 20 * 1024 * 1024
-SUPPORTED_DOCUMENT_TYPES = {".txt", ".md", ".pdf", ".docx"}
+SUPPORTED_DOCUMENT_TYPES = {".txt", ".md", ".pdf", ".docx", ".png", ".jpg", ".jpeg", ".webp"}
 
 app.add_middleware(
     CORSMiddleware,
@@ -93,18 +96,18 @@ def get_samples():
 
 @app.post("/api/extract-document")
 async def extract_document(file: UploadFile = File(...)) -> Dict[str, object]:
-    """Extract readable text from a small text, Markdown, PDF, or Word document."""
+    """Extract document text, using Gemini vision for scanned PDFs and image files."""
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in SUPPORTED_DOCUMENT_TYPES:
         raise HTTPException(
             status_code=415,
-            detail="Upload a .txt, .md, .pdf, or .docx file.",
+            detail="Upload a .txt, .md, .pdf, .docx, .png, .jpg, .jpeg, or .webp file.",
         )
 
     content = await file.read(MAX_DOCUMENT_BYTES + 1)
     await file.close()
     if len(content) > MAX_DOCUMENT_BYTES:
-        raise HTTPException(status_code=413, detail="The document must be 4 MB or smaller.")
+        raise HTTPException(status_code=413, detail="The document must be 20 MB or smaller.")
     if not content:
         raise HTTPException(status_code=400, detail="The uploaded document is empty.")
 
@@ -116,6 +119,11 @@ async def extract_document(file: UploadFile = File(...)) -> Dict[str, object]:
 
             reader = PdfReader(BytesIO(content), strict=False)
             text = "\n\n".join(page.extract_text() or "" for page in reader.pages)
+            if len(text.strip()) < 30:
+                text = _gemini_ocr_pdf(content)
+        elif suffix in {".png", ".jpg", ".jpeg", ".webp"}:
+            mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}[suffix]
+            text = _gemini_ocr_image(content, mime)
         else:
             with ZipFile(BytesIO(content)) as archive:
                 unpacked_size = sum(item.file_size for item in archive.infolist())
@@ -134,15 +142,36 @@ async def extract_document(file: UploadFile = File(...)) -> Dict[str, object]:
 
     text = text.replace("\x00", "").strip()
     if not text:
-        detail = (
-            "No selectable text was found. Scanned PDFs need OCR; upload a text-based PDF or Word document."
-            if suffix == ".pdf"
-            else "No readable text was found in this document."
-        )
+        detail = "No readable text was found. For scans or images, confirm the image is clear and Gemini OCR is configured."
         raise HTTPException(status_code=422, detail=detail)
     if len(text) > 12000:
         text = text[:12000]
     return {"filename": file.filename or "document", "text": text, "characters": len(text)}
+
+
+def _gemini_ocr_image(content: bytes, mime_type: str) -> str:
+    from google.genai import types
+    from .ai_engine import _get_gemini_client, resolve_keys, DEFAULT_GEMINI_MODEL
+    key = resolve_keys()
+    if not key:
+        raise HTTPException(status_code=503, detail="Gemini OCR is unavailable until GEMINI_API_KEY is configured.")
+    response = _get_gemini_client(key).models.generate_content(
+        model=DEFAULT_GEMINI_MODEL,
+        contents=["Transcribe all readable text from this image exactly. Preserve headings and lists. Return only the transcription; do not infer missing content.", types.Part.from_bytes(data=content, mime_type=mime_type)],
+    )
+    return (response.text or "").strip()
+
+
+def _gemini_ocr_pdf(content: bytes) -> str:
+    import fitz
+    pdf = fitz.open(stream=content, filetype="pdf")
+    if pdf.page_count > 20:
+        raise HTTPException(status_code=413, detail="Scanned PDFs are limited to 20 pages for OCR. Split the document and upload each part.")
+    chunks = []
+    for page in pdf:
+        pix = page.get_pixmap(matrix=fitz.Matrix(1.5, 1.5), alpha=False)
+        chunks.append(_gemini_ocr_image(pix.tobytes("png"), "image/png"))
+    return "\n\n".join(chunks)
 
 
 @app.post("/api/analyze", response_model=BriefAnalysisResponse)
@@ -221,6 +250,19 @@ def chat_endpoint(req: ChatRequest) -> ChatResponse:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+@app.post("/api/help-chat", response_model=HelpChatResponse)
+def help_chat_endpoint(req: HelpChatRequest) -> HelpChatResponse:
+    try:
+        return HelpChatResponse(
+            reply=run_help_chat(req.question, req.project_context),
+            engine_used=f"Gemini ({DEFAULT_GEMINI_MODEL})",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @app.post("/api/rewrite-questions", response_model=RewriteQuestionsResponse)
 def rewrite_questions_endpoint(req: RewriteQuestionsRequest) -> RewriteQuestionsResponse:
     try:
@@ -242,3 +284,4 @@ if FRONTEND_DIST.exists():
         if full_path and target.exists() and target.is_file():
             return FileResponse(target)
         return FileResponse(FRONTEND_DIST / "index.html")
+
